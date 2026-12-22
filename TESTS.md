@@ -18,7 +18,7 @@ npm run test:watch
 - **Covers all 6 required providers:** verifies OpenAI, Anthropic, Google (Gemini), Mistral, DeepSeek, and Together AI (Meta Llama) are present with active models.
 - **Catalog integrity:** checks unique IDs, `getModelById` lookups, positive token rates, HTTPS pricing source URLs, complete task-type quality mappings, valid caching (`readPer1M < inputPer1M`), and valid batch ratios (`0 < ratio < 1`).
 
-### 2. `src/lib/cost-engine/engine.test.ts` (10 tests)
+### 2. `src/lib/cost-engine/engine.test.ts` (12 tests)
 - **Exact baseline cost:** confirms `gpt-6.3-astra` monthly input/output token math matches published prices.
 - **Quality gate (`must_stay_frontier`):** verifies no downgrade or routing drops below frontier tier, while surfacing routing strictly as ineligible what-if math.
 - **Non-double-counting (stacking providers):** proves `current - (downgrade + routing + caching + batch) === publicOptimized`, and confirms caching runs on the winning model rather than the replaced frontier model.
@@ -28,7 +28,18 @@ npm run test:watch
 - **High-savings trigger (`>$1,000`):** verifies `showMeterlineCallCta: true` is driven strictly by public list-price savings.
 - **Caching guardrails:** verifies Together AI serverless (`supported: false`) and short Gemini 4 prefixes (`<4,096` tokens) return `$0` caching savings instead of inventing discounts.
 - **Top 3 options & reason:** confirms top-3 alternatives are sorted ascending by monthly cost and every line gets a non-empty explanation.
+- **Hand-calculated caching + batch math:** verifies `claude-sonnet-5.6` (`100k req/mo`, `4k in`, `500 out`, `50% prefix`, `40% batch`) matches exact napkin math: raw `$1,300.00`, caching savings `$356.00`, batch savings `$188.80`, final `$755.20`.
+- **Volume-aware cache hit rate:** verifies `>=100 req/hr` → `95%`, `20–99 req/hr` → `80%` (flagged), `<20 req/hr` → `50%` (flagged with low-volume warning).
 - **Zod workload validation:** verifies valid lines pass while unknown model IDs and mismatched provider/model pairs fail cleanly.
 
-### 3. `src/lib/intake/parser.test.ts` *(planned Day 3)*
-- Will add 3+ tests for LLM structured-output validation (valid extraction, hallucinated model fallback, timeout/invalid JSON fallback).
+### 3. `src/lib/intake/parser.test.ts` (5 tests)
+- **Valid multi-line extraction:** accepts structured JSON lines and preserves `inferredFields` + generated line IDs.
+- **Markdown fence stripping:** cleans accidental ` ```json ... ``` ` wrappers before parsing.
+- **Hallucinated model rejection:** fails cleanly with `schema_mismatch` when the LLM returns a model not in `MODELS`.
+- **Provider/model mismatch & out-of-range ratios:** rejects invalid pairings and ratios `> 1`.
+- **Unreadable non-JSON fallback:** returns `invalid_json` with a manual-form fallback message instead of crashing.
+
+### 4. `src/lib/security/guards.test.ts` (3 tests)
+- **Per-IP sliding window rate limiter:** blocks repeated requests past quota, isolates separate IPs, returns `retryAfterSeconds`, and resets after window expiry.
+- **Input length validation:** rejects blank input and descriptions `> 1,500` characters.
+- **Hard daily spend cap & reconciliation:** reserves worst-case cost upfront, refunds unused delta after billing/error, blocks calls past the daily cap, and resets cleanly at `00:00 UTC`.

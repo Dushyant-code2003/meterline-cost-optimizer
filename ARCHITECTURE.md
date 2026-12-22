@@ -39,7 +39,15 @@ flowchart LR
 - **Zod + Vitest:** Single validation contract shared between forms, LLM output parsing, and API routes; fast unit tests in CI.
 
 ## Keeping LLM Cost & Latency Bounded
-*(To be completed Day 3 with exact numbers, timeout values, rate-limit windows, and cap-hit UX.)*
+- **Server-only API key:** `GROQ_API_KEY` lives strictly in environment variables and is read only inside `POST /api/intake` via `src/lib/intake/groq.ts` (never imported into client components).
+- **Hard input cap:** Descriptions longer than **1,500 characters** are rejected (`400`) before touching Groq.
+- **Per-IP sliding-window rate limits:**
+  - `POST /api/intake`: **10 requests / 10 minutes per IP**
+  - `POST /api/reports` *(Day 5)*: **5 requests / 10 minutes per IP**
+- **Hard $5/day global spend cap (`DailySpendBudgetGuard`):** Reserves a conservative **$0.005** per call *before* invoking Groq so concurrent traffic cannot burst past `$5.00/day`. After completion, actual spend is reconciled using conservative `$0.59 / $0.79` per-1M rates (or released on upstream error/timeout). When hit, `/api/intake` returns HTTP `429` (`daily_cap_reached`), skips the LLM call completely, shows the `00:00 UTC` reset time, and falls back to the manual form.
+- **Bounded latency & output:** `AbortSignal.timeout(10_000)` (10s cap), `temperature: 0`, `max_tokens: 1200`, `response_format: { type: "json_object" }`.
+- **Kill switch:** Setting `INTAKE_AI_ENABLED=false` turns off all LLM calls while leaving the full calculator functional.
+- **Serverless scaling caveat:** In-memory rate limits and budget counters work cleanly per instance today; Day 5 / production notes explain upgrading to atomic **Neon Postgres** or **Upstash Redis** counters across horizontal serverless instances.
 
 ## What Would Change at 10,000 Reports / Day
 *(To be completed Day 5 once DB schema and caching layers are wired.)*
