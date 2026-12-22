@@ -8,7 +8,8 @@
 - **Day 1 → Day 2 (Resend domain verification):** Moved email setup forward from Day 5 to Day 2 after catching that Resend's sandbox only sends to the account owner until a custom domain passes DNS verification.
 
 ## Hardest Bug Notes
-- *(Day 1)* Minor scaffolding friction: `create-next-app` rejected the capitalized `Credex` folder name and `_scaffold_tmp` leading underscore; worked around cleanly using `meterline-tmp`. Also migrated `vitest.config.ts` → `vitest.config.mts` with `import.meta.dirname` to eliminate Vite CJS/ESM deprecation warnings.
+- *(Day 1 — GitHub CI red X on `tsc --noEmit`)* Local `npm run typecheck` passed, `eslint` passed, and Vercel deployed green — yet GitHub Actions failed on `Run TypeScript type-check`. Root cause: Next.js 16's generated `src/app/layout.tsx` uses the global `LayoutProps<"/">` type, which lives inside the gitignored `.next/types/` directory. On a fresh CI runner, `.next/` doesn't exist yet. Fixed by updating `"typecheck"` in `package.json` to `next typegen && tsc --noEmit` and verified locally after deleting `.next/`.
+- *(Day 1 — Scaffolding quirk)* `create-next-app` rejected the capitalized `Credex` folder name and `_scaffold_tmp` leading underscore; worked around cleanly using `meterline-tmp`. Also migrated `vitest.config.ts` → `vitest.config.mts` with `import.meta.dirname` to eliminate Vite CJS/ESM deprecation warnings.
 - *(More to log Days 2–5 as real bugs occur.)*
 
 ## AI Coding Tool Notes
