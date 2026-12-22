@@ -1,5 +1,5 @@
 import type { ModelSpec } from "@/types/workload";
-import { DEFAULT_CACHE_HIT_RATE, HOURS_PER_MONTH } from "./constants";
+import { HOURS_PER_MONTH, resolveCacheHitRate } from "./constants";
 
 export interface RawMonthlyCost {
   inputCost: number;
@@ -30,13 +30,17 @@ export interface CachingCalculation {
   applied: boolean;
   /** Maximum caching savings if applied to 100% of requests in this slice. */
   fullSliceSavings: number;
+  /** Volume-adjusted hit rate used (0.95 high, 0.80 medium, 0.50 low). */
+  assumedCacheHitRate: number;
+  /** True when low/medium volume triggers a cold-TTL caveat. */
+  lowVolumeFlagged: boolean;
   note: string;
 }
 
 /**
  * Computes conservative prompt-caching savings for a single active model slice.
- * Accounts for cache-write surcharges (e.g., 1.25x TTL writes), minimum prefix
- * floors (e.g., Gemini 4's 4,096-token floor), and explicit hourly storage fees.
+ * Accounts for volume-aware TTL hit rates, cache-write surcharges (e.g., 1.25x TTL writes),
+ * minimum prefix floors (e.g., Gemini 4's 4,096-token floor), and explicit hourly storage fees.
  */
 export function calculateSliceCaching(
   model: ModelSpec,
@@ -44,10 +48,14 @@ export function calculateSliceCaching(
   avgInputTokens: number,
   repeatedPrefixShare: number,
 ): CachingCalculation {
+  const hitAssumption = resolveCacheHitRate(requestsPerMonth);
+
   if (repeatedPrefixShare <= 0) {
     return {
       applied: false,
       fullSliceSavings: 0,
+      assumedCacheHitRate: hitAssumption.hitRate,
+      lowVolumeFlagged: false,
       note: "No repeated prefix specified.",
     };
   }
@@ -56,6 +64,8 @@ export function calculateSliceCaching(
     return {
       applied: false,
       fullSliceSavings: 0,
+      assumedCacheHitRate: hitAssumption.hitRate,
+      lowVolumeFlagged: false,
       note: model.caching.note,
     };
   }
@@ -65,13 +75,15 @@ export function calculateSliceCaching(
     return {
       applied: false,
       fullSliceSavings: 0,
+      assumedCacheHitRate: hitAssumption.hitRate,
+      lowVolumeFlagged: hitAssumption.flagged,
       note: `Repeated prefix (${Math.round(prefixTokens)} tok) is below ${model.displayName}'s ${model.caching.minPrefixTokens}-token caching minimum.`,
     };
   }
 
   const effectivePrefixRate =
-    DEFAULT_CACHE_HIT_RATE * model.caching.readPer1M +
-    (1 - DEFAULT_CACHE_HIT_RATE) * model.caching.writePer1M;
+    hitAssumption.hitRate * model.caching.readPer1M +
+    (1 - hitAssumption.hitRate) * model.caching.writePer1M;
 
   const totalPrefixTokensM = (requestsPerMonth * prefixTokens) / 1_000_000;
   const grossSavings = totalPrefixTokensM * (model.inputPer1M - effectivePrefixRate);
@@ -85,17 +97,21 @@ export function calculateSliceCaching(
     return {
       applied: false,
       fullSliceSavings: 0,
+      assumedCacheHitRate: hitAssumption.hitRate,
+      lowVolumeFlagged: hitAssumption.flagged,
       note: storageFee > 0
         ? `Explicit cache storage (~$${storageFee.toFixed(2)}/mo) exceeds read savings at this volume.`
         : "Cache write overhead offsets read savings at this configuration.",
     };
   }
 
-  const storageSuffix = storageFee > 0 ? ` (net of ~$${storageFee.toFixed(2)}/mo storage)` : "";
+  const storageSuffix = storageFee > 0 ? ` Net of ~$${storageFee.toFixed(2)}/mo storage.` : "";
   return {
     applied: true,
     fullSliceSavings: netSavings,
-    note: `${Math.round(DEFAULT_CACHE_HIT_RATE * 100)}% cache hit rate assumed on ${Math.round(prefixTokens)}-token prefix${storageSuffix}.`,
+    assumedCacheHitRate: hitAssumption.hitRate,
+    lowVolumeFlagged: hitAssumption.flagged,
+    note: `${Math.round(prefixTokens)}-token prefix. ${hitAssumption.explanation}${storageSuffix}`,
   };
 }
 
@@ -104,6 +120,8 @@ export interface SlicePricingResult {
   cachingSavings: number;
   batchSavings: number;
   finalCost: number;
+  assumedCacheHitRate: number;
+  lowVolumeCacheFlagged: boolean;
   cachingNote: string;
   batchNote: string;
 }
@@ -147,6 +165,8 @@ export function applyCachingAndBatchToSlice(
       cachingSavings,
       batchSavings: 0,
       finalCost: Math.max(0, raw.totalCost - cachingSavings),
+      assumedCacheHitRate: caching.assumedCacheHitRate,
+      lowVolumeCacheFlagged: caching.lowVolumeFlagged,
       cachingNote: caching.note,
       batchNote: clampedBatchShare <= 0 ? "No 24h-deferrable traffic specified." : model.batch.note,
     };
@@ -161,6 +181,8 @@ export function applyCachingAndBatchToSlice(
       cachingSavings,
       batchSavings,
       finalCost: Math.max(0, raw.totalCost - cachingSavings - batchSavings),
+      assumedCacheHitRate: caching.assumedCacheHitRate,
+      lowVolumeCacheFlagged: caching.lowVolumeFlagged,
       cachingNote: caching.note,
       batchNote: `${model.batch.label} (${Math.round(model.batch.discountRatio * 100)}% off) applied to post-cache cost of ${Math.round(clampedBatchShare * 100)}% deferrable traffic.`,
     };
@@ -177,6 +199,8 @@ export function applyCachingAndBatchToSlice(
     cachingSavings,
     batchSavings,
     finalCost: Math.max(0, raw.totalCost - cachingSavings - batchSavings),
+    assumedCacheHitRate: caching.assumedCacheHitRate,
+    lowVolumeCacheFlagged: caching.lowVolumeFlagged,
     cachingNote: caching.applied
       ? `${caching.note} Applied only to ${Math.round(realtimeShare * 100)}% real-time share (non-stacking with batch).`
       : caching.note,

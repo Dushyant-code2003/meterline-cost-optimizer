@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyCachingAndBatchToSlice,
   calculateLineOptimization,
   calculateModelMonthlyCost,
   calculateWorkloadReport,
+  resolveCacheHitRate,
 } from "@/lib/cost-engine";
 import { getModelById } from "@/data/models";
 import { workloadLineSchema } from "@/lib/schemas/workload";
@@ -213,6 +215,43 @@ describe("deterministic cost engine", () => {
       result.topOptions[2].monthlyCost,
     );
     expect(result.reason.length).toBeGreaterThan(20);
+  });
+
+  it("matches hand-calculated caching + batch math on Claude Sonnet 5.6", () => {
+    const sonnet = getModelById("claude-sonnet-5.6")!;
+    // 100,000 req/mo (~137 req/hr -> 95% cache hit rate, 5% TTL writes)
+    // Input: 400M * $2.00 = $800.00 | Output: 50M * $10.00 = $500.00 | Raw = $1,300.00
+    // Prefix: 2,000 tok (50% of 4,000) -> 200M prefix tok
+    // Effective prefix rate: 0.95 * $0.10 + 0.05 * $2.50 = $0.22 / M
+    // Cache savings: 200 * ($2.00 - $0.22) = $356.00 -> Post-cache = $944.00
+    // Batch (40% share, 50% off, stacks with caching): $944.00 * 0.40 * 0.50 = $188.80
+    // Final cost: $944.00 - $188.80 = $755.20
+    const res = applyCachingAndBatchToSlice(sonnet, 100_000, 4_000, 500, 0.5, 0.4);
+    expect(res.assumedCacheHitRate).toBe(0.95);
+    expect(res.lowVolumeCacheFlagged).toBe(false);
+    expect(res.rawCost).toBeCloseTo(1300.0, 6);
+    expect(res.cachingSavings).toBeCloseTo(356.0, 6);
+    expect(res.batchSavings).toBeCloseTo(188.8, 6);
+    expect(res.finalCost).toBeCloseTo(755.2, 6);
+  });
+
+  it("lowers and flags the assumed cache hit rate for low-volume workloads", () => {
+    expect(resolveCacheHitRate(100_000).hitRate).toBe(0.95);
+    expect(resolveCacheHitRate(100_000).flagged).toBe(false);
+
+    expect(resolveCacheHitRate(40_000).hitRate).toBe(0.8);
+    expect(resolveCacheHitRate(40_000).flagged).toBe(true);
+
+    const lowVol = resolveCacheHitRate(5_000);
+    expect(lowVol.hitRate).toBe(0.5);
+    expect(lowVol.flagged).toBe(true);
+    expect(lowVol.explanation).toContain("Low-volume warning");
+
+    const sonnet = getModelById("claude-sonnet-5.6")!;
+    const res = applyCachingAndBatchToSlice(sonnet, 5_000, 4_000, 500, 0.5, 0);
+    expect(res.assumedCacheHitRate).toBe(0.5);
+    expect(res.lowVolumeCacheFlagged).toBe(true);
+    expect(res.cachingNote).toContain("50% cache hit rate");
   });
 
   it("validates workload lines with Zod and rejects mismatched provider/model pairs", () => {

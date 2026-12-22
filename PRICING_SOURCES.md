@@ -9,7 +9,7 @@ Every token price, prompt-caching rate, and batch-pricing multiplier used by the
 - Prompt caching (`gpt-6.2-sol`): write $2.50 (30m TTL, 1.25x input) / read $0.10 (0.05x input) per 1M tokens — https://openai.com/api/pricing/ — checked 2026-12-22
 - `gpt-6-luna`: input $0.10 / output $0.50 per 1M tokens — https://openai.com/api/pricing/ — checked 2026-12-22
 - Prompt caching (`gpt-6-luna`): write $0.125 (30m TTL, 1.25x input) / read $0.01 (0.10x input) per 1M tokens — https://openai.com/api/pricing/ — checked 2026-12-22
-- Batch API: 50% off standard input/output (24h window); stacks with prompt caching — https://openai.com/api/pricing/ — checked 2026-12-22
+- Batch / Background pricing (GPT-6): 40% off Standard for 8h background completion window (30% off for 2h window); modeled conservatively at **40% off** rather than legacy 50% Batch — https://openai.com/api/pricing/ — checked 2026-12-22
 - Long-context note: requests >272K input tokens double input/cache rates and scale output 1.5x–2x.
 
 ## Anthropic

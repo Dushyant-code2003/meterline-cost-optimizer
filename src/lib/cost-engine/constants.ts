@@ -7,14 +7,50 @@ export const METERLINE_COMMITTED_DISCOUNT_RATIO = 0.2;
 export const ALREADY_OPTIMIZED_THRESHOLD_USD = 50;
 export const HIGH_SAVINGS_CTA_THRESHOLD_USD = 1_000;
 
+/** Average hours per calendar month used for explicit cache storage fees & req/hr rate (24 * 365 / 12). */
+export const HOURS_PER_MONTH = 730;
+
 /**
- * Conservative effective cache hit rate for repeated prefixes.
- * The remaining 5% represents TTL refreshes / cold cache writes priced at writePer1M.
+ * Volume-aware cache hit rate assumptions.
+ * Prompt caches expire on 5m–30m TTLs, so low-volume traffic suffers far more cold writes.
  */
 export const DEFAULT_CACHE_HIT_RATE = 0.95;
 
-/** Average hours per calendar month used for explicit cache storage fees (24 * 365 / 12). */
-export const HOURS_PER_MONTH = 730;
+export interface CacheHitRateAssumption {
+  hitRate: number;
+  label: "high" | "medium" | "low";
+  flagged: boolean;
+  explanation: string;
+}
+
+export function resolveCacheHitRate(requestsPerMonth: number): CacheHitRateAssumption {
+  const reqPerHour = requestsPerMonth / HOURS_PER_MONTH;
+
+  if (reqPerHour >= 100) {
+    return {
+      hitRate: 0.95,
+      label: "high",
+      flagged: false,
+      explanation: `Assumed 95% cache hit rate (~${Math.round(reqPerHour)} req/hr keeps TTL warm; 5% billed at write rate).`,
+    };
+  }
+
+  if (reqPerHour >= 20) {
+    return {
+      hitRate: 0.8,
+      label: "medium",
+      flagged: true,
+      explanation: `Assumed 80% cache hit rate (~${Math.round(reqPerHour)} req/hr causes occasional TTL expirations; 20% billed at write rate).`,
+    };
+  }
+
+  return {
+    hitRate: 0.5,
+    label: "low",
+    flagged: true,
+    explanation: `Low-volume warning: assumed 50% cache hit rate (~${reqPerHour.toFixed(1)} req/hr means frequent cold TTL writes; real savings may be lower).`,
+  };
+}
 
 /** Minimum model quality tier required for each user quality setting. */
 export const REQUIRED_TIER_BY_QUALITY: Record<QualityRequirement, QualityTier> = {

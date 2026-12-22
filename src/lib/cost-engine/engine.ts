@@ -52,6 +52,8 @@ export interface LineOptimizationResult {
   leverNotes: {
     caching: string;
     batch: string;
+    assumedCacheHitRate: number;
+    lowVolumeCacheFlagged: boolean;
     warnings: string[];
   };
 }
@@ -211,6 +213,8 @@ export function calculateLineOptimization(
   let cachingSavings = 0;
   let batchSavings = 0;
   let publicOptimizedMonthlyCost = 0;
+  let lowestCacheHitRate = 1;
+  let lowVolumeCacheFlagged = false;
   const cachingNotes: string[] = [];
   const batchNotes: string[] = [];
   const warnings: string[] = [];
@@ -228,6 +232,8 @@ export function calculateLineOptimization(
     cachingSavings += result.cachingSavings;
     batchSavings += result.batchSavings;
     publicOptimizedMonthlyCost += result.finalCost;
+    lowestCacheHitRate = Math.min(lowestCacheHitRate, result.assumedCacheHitRate);
+    lowVolumeCacheFlagged = lowVolumeCacheFlagged || result.lowVolumeCacheFlagged;
 
     const prefixLabel =
       substitution.activeSlices.length > 1
@@ -296,6 +302,8 @@ export function calculateLineOptimization(
     leverNotes: {
       caching: cachingNotes.join(" "),
       batch: batchNotes.join(" "),
+      assumedCacheHitRate: lowestCacheHitRate,
+      lowVolumeCacheFlagged,
       warnings,
     },
   };
