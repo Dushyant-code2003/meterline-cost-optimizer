@@ -18,6 +18,17 @@ Each model is mapped to a quality tier (`frontier`, `mid`, or `small`) **per tas
   - DeepSeek models: https://api-docs.deepseek.com/quick_start/pricing
   - Together AI serverless Llama models: https://docs.together.ai/docs/serverless-models
 
+## Provider Coverage Note (18 Verified Models Across 6 Providers)
+- **OpenAI (3):** `gpt-6.3-astra` (flagship), `gpt-6.2-sol` (mid), `gpt-6-luna` (smallest)
+- **Anthropic (4):** `claude-fable-5.2` (flagship), `claude-opus-5.6` (flagship), `claude-sonnet-5.6` (mid), `claude-haiku-5.5` (smallest)
+- **Google Gemini (3):** `gemini-4-carbon` (flagship), `gemini-4-hydrogen` (mid), `gemini-3.5-flash-lite` (smallest)
+- **Mistral (3):** `mistral-large-4` (flagship), `mistral-small-4` (mid), `ministral-3-3b` (smallest)
+- **DeepSeek (2 — see note below):** `deepseek-v4-pro` (flagship), `deepseek-flash` (mid & smallest role)
+- **Together AI / Open-Weight Meta Llama (3):** `meta-llama/Llama-3.1-405B-Instruct-Turbo` (flagship), `meta-llama/Llama-4-Maverick` (mid), `meta-llama/Llama-3.2-3B-Instruct-Turbo` (smallest)
+- **Total:** `3 + 4 + 3 + 3 + 2 + 3 = 18` active models.
+
+> **Why DeepSeek has 2 models instead of 3:** As of December 2026 (`https://api-docs.deepseek.com/quick_start/pricing`), DeepSeek retired legacy aliases (`deepseek-chat`, `deepseek-reasoner`) and consolidated its official API lineup to exactly **two** active endpoints: `deepseek-v4-pro` (flagship) and `deepseek-flash` (served by `DeepSeek-V4.1-Flash-1214`, handling both mid-tier and smallest/high-throughput workloads). Rather than fabricating a discontinued or nonexistent third tier, we list both active models accurately.
+
 ## Quality Tier Matrix by Task Type
 
 | Model | Provider | Chat | Classification / Extraction | Summarisation | Code Generation | RAG / Q&A | Agentic / Multi-step |
