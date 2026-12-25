@@ -43,3 +43,6 @@ npm run test:watch
 - **Per-IP sliding window rate limiter:** blocks repeated requests past quota, isolates separate IPs, returns `retryAfterSeconds`, and resets after window expiry.
 - **Input length validation:** rejects blank input and descriptions `> 1,500` characters.
 - **Hard daily spend cap & reconciliation:** reserves worst-case cost upfront, refunds unused delta after billing/error, blocks calls past the daily cap, and resets cleanly at `00:00 UTC`.
+
+### 5. `src/lib/db/reports.test.ts` (1 test)
+- **Public report PII stripping:** verifies `sanitizePublicReportRow` strips `email`, `company_name`, `role`, `monthly_spend_band`, and `ip_hash` while preserving public workload metrics and savings.

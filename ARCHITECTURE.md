@@ -24,14 +24,16 @@ flowchart LR
     DB --> OG["/r/[slug]/opengraph-image + X Card"]
 ```
 
-## Data Flow (current status: Day 2)
-1. **Model Catalog (`src/data/models.ts`):** Typed single source of truth synced 1:1 with `PRICING_SOURCES.md` and `MODEL_TIERS.md`.
-2. **Workload Schema (`src/lib/schemas/workload.ts`):** Zod v4 validates bounds, finite numbers, valid model IDs, and provider↔model consistency.
-3. **Deterministic Cost Engine (`src/lib/cost-engine/`):** Pure functions with zero network or LLM calls:
-   - Compares **Full Downgrade** vs. **Smart Routing (from current model)** and picks the single better eligible option (loser shown as `compared_not_selected`).
-   - Applies **Prompt Caching** (95% hit / 5% TTL write, minimum token floors, explicit storage fees) and **Batch Pricing** (disjoint on non-stacking providers like Mistral/Together).
+## Data Flow (Plain-English Intake → Final Report → Share Loop)
+1. **Model Catalog (`src/data/models.ts`):** Typed single source of truth synced 1:1 with `PRICING_SOURCES.md` and `MODEL_TIERS.md` (18 active models across 6 providers).
+2. **Optional Plain-English Intake (`POST /api/intake`):** Visitor enters natural language (≤ 1,500 chars) → rate-limit + `$5/day` budget reservation → Groq (`openai/gpt-oss-20b`, JSON mode, 10s timeout) → strict Zod v4 parser (`src/lib/intake/parser.ts`) → returns structured lines with `inferredFields`.
+3. **Mandatory Review Gate (`src/components/WorkloadCalculator.tsx`):** AI-extracted fields appear with amber **`Inferred`** badges; cost calculation is blocked until the user reviews/edits and clicks *"Looks good — calculate savings"*. Form state persists in `localStorage`.
+4. **Deterministic Cost Engine (`src/lib/cost-engine/`):** Pure TypeScript functions with zero network or LLM calls:
+   - Compares **Full Downgrade** vs. **Smart Routing (from current model)** and picks the single better eligible option (runner-up shown as `compared_not_selected`).
+   - Applies **Prompt Caching** (volume-aware hit rate: 95% / 80% / 50%, TTL writes, prefix floors, explicit storage fees) and **Batch Pricing** (disjoint on non-stacking providers like Mistral/Together).
    - Computes **Meterline Committed Capacity (flat 20% off)** as a separate line item **excluded** from the `$50` and `$1,000` thresholds.
-4. *(Days 3–5 to add)* Plain-English intake API, abuse guards, Neon Postgres persistence, Resend transactional email, public share route, and dynamic OG/X images.
+5. **Lead Capture & Storage (`POST /api/reports`):** Rate-limited (5 req / 10 min per IP), recalculates deterministically on the **server** (never trusts client math), writes public snapshot to Neon `reports` table and private PII to `leads` table (`db/schema.sql`), then emails the link via Resend.
+6. **Share Loop (`/r/[slug]` + dynamic OG/X cards):** Public route selects *only* non-PII columns from `reports` (never joins `leads`), renders `<ResultsView isPublicShare />`, and serves dynamic `1200×630` PNG previews via `next/og` (`opengraph-image.tsx` + `twitter-image.tsx`).
 
 ## Why This Stack
 - **Next.js 16 (App Router) + TypeScript:** Keeps LLM keys and DB credentials strictly server-side via route handlers, enables Server Components for fast mobile Lighthouse scores, and ships native `next/og` image generation for shareable savings cards.
@@ -50,4 +52,9 @@ flowchart LR
 - **Serverless scaling caveat:** In-memory rate limits and budget counters work cleanly per instance today; Day 5 / production notes explain upgrading to atomic **Neon Postgres** or **Upstash Redis** counters across horizontal serverless instances.
 
 ## What Would Change at 10,000 Reports / Day
-*(To be completed Day 5 once DB schema and caching layers are wired.)*
+1. **Distributed rate limits & spend cap:** Replace in-memory `SlidingWindowRateLimiter` and `DailySpendBudgetGuard` with atomic **Upstash Redis** (`INCRBYFLOAT` + TTL) or **Neon Postgres** counters so limits hold strictly across all serverless regions/instances.
+2. **Async email & CRM queue:** Move Resend delivery and Slack/HubSpot high-savings alerts off the synchronous `POST /api/reports` request path onto a durable queue (e.g., QStash / Inngest / SQS) with retries and dead-letter handling.
+3. **OG image caching & edge CDN:** Cache generated `/r/[slug]/opengraph-image` PNGs aggressively (`Cache-Control: public, max-age=86400, immutable` keyed by slug + pricing version) so social crawlers never hammer Postgres or recompute `ImageResponse`.
+4. **DB schema & indexing:** Stop lazy `CREATE TABLE IF NOT EXISTS` in request handlers and move to versioned SQL migrations (`db/schema.sql`), add Neon connection pooling (`PgBouncer`), and store a `pricing_snapshot_version` column on `reports` so historical share links remain reproducible even after providers change prices.
+5. **Intake caching & abuse shielding:** Hash normalized plain-English descriptions in Redis (TTL 24h) to skip redundant Groq calls for repeated example prompts, and add invisible Turnstile/bot protection only if abuse exceeds IP-limit thresholds.
+6. **Observability & price-change alerts:** Emit structured JSON logs for intake failure rates, add a nightly cron job comparing live pricing tables to `models.ts`, and trigger automated re-evaluation emails for stored `price_drop_alert` leads.
