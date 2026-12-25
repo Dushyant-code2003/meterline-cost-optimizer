@@ -1,8 +1,18 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #f6f8f7;
+  --surface: #ffffff;
+  --surface-muted: #eff3f1;
+  --border: #dce4e0;
+  --foreground: #0e1c17;
+  --foreground-muted: #475b53;
+  --accent: #047857;
+  --accent-hover: #065f46;
+  --accent-soft: #e6f5ef;
+  --amber: #92400e;
+  --amber-soft: #fef3c7;
+  --amber-border: #f59e0b;
 }
 
 @theme inline {
@@ -12,15 +22,21 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  scroll-behavior: smooth;
 }
 
 body {
-  background: var(--background);
+  background-color: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid #047857;
+  outline-offset: 2px;
 }
